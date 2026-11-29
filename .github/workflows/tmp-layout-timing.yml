@@ -1,0 +1,113 @@
+# Temporary (tmp/layout-timing, never for master): times the two layouts of the Windows game tests on the same VM.
+# Each job builds and tests the three APIs in one pass, and one API in another pass of the same clone after a
+# `git clean`, in the order of its matrix entry. The NuGet packages are restored once before both passes, the
+# compiler server is stopped between them. The effect caches have lanes of their own: a first run is cold and
+# saves them, a rerun of the same commit is warm.
+name: Tmp layout timing
+
+on:
+  push:
+    branches: [tmp/layout-timing]
+  workflow_dispatch:
+
+jobs:
+  Pair:
+    name: Pair (${{ matrix.order }}, ${{ matrix.single }})
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { single: Direct3D11, order: three-first }
+          - { single: Direct3D12, order: one-first }
+          - { single: Vulkan, order: three-first }
+    env:
+      STRIDE_GRAPHICS_SOFTWARE_RENDERING: "1"
+      STRIDE_TESTS_RENDERDOC: "error"
+      STRIDE_MAX_PARALLELISM: "8"
+      STRIDE_SHADER_CORPUS_CAPTURE: ""
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - uses: ./.github/actions/stride-checkout
+        with:
+          exclude: samples
+      - name: Machine
+        shell: pwsh
+        run: |
+          $cpu = Get-CimInstance Win32_Processor
+          $memory = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+          $line = "$($cpu.Name) ($($cpu.NumberOfCores) cores, $($cpu.NumberOfLogicalProcessors) threads), $memory GB"
+          Write-Host "::notice title=Machine::$line"
+          "**Machine**: $line`n" | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: ./.github/actions/runner-folders
+      - uses: ./.github/actions/unpublished-packages
+      - name: Set up Vulkan
+        uses: ./.github/actions/setup-vulkan-windows
+      - name: Configure crash dialogs
+        shell: pwsh
+        run: reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v DontShowUI /t REG_DWORD /d 1 /f
+      - name: Pass order
+        shell: pwsh
+        run: |
+          $three = @{ Apis = 'Direct3D11;Direct3D12;Vulkan'; Label = 'three' }
+          $one = @{ Apis = '${{ matrix.single }}'; Label = 'one-${{ matrix.single }}' }
+          $passes = if ('${{ matrix.order }}' -eq 'three-first') { $three, $one } else { $one, $three }
+          foreach ($i in 1, 2) {
+            $pass = $passes[$i - 1]
+            Add-Content $env:GITHUB_ENV "PASS${i}_APIS=$($pass.Apis)"
+            Add-Content $env:GITHUB_ENV "PASS${i}_LANE=timing-$($pass.Apis -replace ';', '-')-Debug"
+            Add-Content $env:GITHUB_ENV "PASS${i}_LABEL=$($pass.Label)"
+          }
+      - name: Restore the NuGet packages of both passes
+        continue-on-error: true
+        env:
+          StrideGraphicsApis: Direct3D11;Direct3D12;Vulkan
+        run: |
+          dotnet restore sources/Stride.Tests.Game.GPU.slnf -p:StrideTestRuntimeIdentifier=win-x64 -p:StrideSkipAutoPack=true `
+            -nr:false -v:m -p:Configuration=Debug -p:StridePlatforms=Windows
+          dotnet build-server shutdown
+          git clean -xdfq
+          git submodule foreach --recursive git clean -xdfq
+
+      - uses: ./.github/actions/effect-cache
+        with:
+          mode: restore
+          lane: ${{ env.PASS1_LANE }}
+          fxc: ${{ contains(env.PASS1_APIS, 'Direct3D11') }}
+      - name: Pass 1 (${{ env.PASS1_LABEL }})
+        run: ./.github/scripts/tmp-layout-pass.ps1 -Apis $env:PASS1_APIS -Label $env:PASS1_LABEL
+      - uses: ./.github/actions/effect-cache
+        with:
+          mode: save
+          lane: ${{ env.PASS1_LANE }}
+
+      - name: Clean between the passes
+        run: |
+          dotnet build-server shutdown
+          git clean -xdfq
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git submodule foreach --recursive git clean -xdfq
+          git status --short --ignored | Select-Object -First 20
+
+      - uses: ./.github/actions/effect-cache
+        with:
+          mode: restore
+          lane: ${{ env.PASS2_LANE }}
+          fxc: ${{ contains(env.PASS2_APIS, 'Direct3D11') }}
+      - name: Pass 2 (${{ env.PASS2_LABEL }})
+        run: ./.github/scripts/tmp-layout-pass.ps1 -Apis $env:PASS2_APIS -Label $env:PASS2_LABEL
+      - uses: ./.github/actions/effect-cache
+        with:
+          mode: save
+          lane: ${{ env.PASS2_LANE }}
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: timing-results-${{ matrix.order }}-${{ matrix.single }}
+          path: ${{ runner.temp }}/TestResults/
+          if-no-files-found: ignore
