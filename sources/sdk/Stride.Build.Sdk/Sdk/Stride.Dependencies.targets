@@ -218,6 +218,9 @@
     </AssignTargetPath>
     <ItemGroup>
       <_StrideNativeLibraryToPack Remove="@(_StrideNativeLibraryToPack)" Condition="'%(_StrideNativeLibraryToPack.Pack)' == 'false' Or ('$(StridePackageBuild)' == 'true' And '%(Extension)' == '.pdb')" />
+    </ItemGroup>
+    <!-- Without items, the batch below still evaluates PackagePath once, with an empty TargetPath -->
+    <ItemGroup Condition="'@(_StrideNativeLibraryToPack)' != ''">
       <TfmSpecificPackageFile Include="@(_StrideNativeLibraryToPack)"
                               PackagePath="$([System.IO.Path]::GetDirectoryName('%(_StrideNativeLibraryToPack.TargetPath)'))/" />
     </ItemGroup>
