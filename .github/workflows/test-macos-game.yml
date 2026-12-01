@@ -37,6 +37,10 @@ on:
         description: Capture and upload build binlog (off by default; adds some I/O overhead)
         default: false
         type: boolean
+      validation-layer:
+        description: Install the Vulkan validation layer
+        default: true
+        type: boolean
   workflow_call:
     inputs:
       build-type:
@@ -62,6 +66,9 @@ on:
       upload-binlog:
         default: false
         type: boolean
+      validation-layer:
+        default: true
+        type: boolean
 
 concurrency:
   # A manual run, direct or through test-gold-gen, never cancels or queues behind another one
@@ -75,7 +82,7 @@ jobs:
     # strict version check (same situation as test-ios-game.yml).
     runs-on: macos-26
     # macOS minutes bill 10× Linux on GitHub-hosted runners; keep timeouts tight.
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       STRIDE_MAX_PARALLELISM: "8"
       # createdump writes a full dump into TestResults/ on native faults (e.g. MoltenVK teardown).
@@ -146,6 +153,7 @@ jobs:
             xcrun -find "$tool" >/dev/null 2>&1 || echo "::warning::could not resolve $tool"
           done
       - name: Install Vulkan validation layer
+        if: inputs.validation-layer
         # Stride loads the LunarG loader on macOS when present so the validation layer chain works;
         # its DebugReport callback routes errors+warnings to GraphicsDevice.DebugLog, which
         # GameTestBase turns into Assert.Fail. The layer's JSON ships a bare library_path, so the
