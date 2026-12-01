@@ -22,11 +22,12 @@
     ================================================================
   -->
 
-  <!-- Same .a (libNativePath.a, libCelt.a) often ships in several packages; the iOS linker
-       rejects duplicate symbols. -->
-  <UsingTask TaskName="_StrideDistinctByFilename" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+  <!-- The first item of each file name, or of each value of KeyMetadata. The same .a (libNativePath.a, libCelt.a)
+       often ships in several packages, and the iOS linker rejects duplicate symbols. -->
+  <UsingTask TaskName="_StrideDistinct" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <Items ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <KeyMetadata ParameterType="System.String" />
       <Distinct ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
     </ParameterGroup>
     <Task>
@@ -37,7 +38,7 @@
         var result = new List<Microsoft.Build.Framework.ITaskItem>();
         foreach (var item in Items)
         {
-          if (seen.Add(Path.GetFileName(item.ItemSpec)))
+          if (seen.Add(string.IsNullOrEmpty(KeyMetadata) ? Path.GetFileName(item.ItemSpec) : item.GetMetadata(KeyMetadata)))
             result.Add(item);
         }
         Distinct = result.ToArray();
@@ -50,17 +51,21 @@
        entry points are referenced only through DllImport("__Internal") and would otherwise
        be dead-stripped. Filter on RID so a device build doesn't link the simulator slice
        and vice versa, then dedupe by filename. @(NativeCopyLocalItems) holds NuGet's
-       RID-filtered natives (absolute paths into the NuGet cache). -->
+       RID-filtered natives (absolute paths into the NuGet cache); in the engine self-build,
+       @(_StridePulledNativeLibrary) holds those of the referenced projects, already for this RID
+       (_StridePullNativeLibraries in Stride.Dependencies.targets). -->
   <Target Name="_StrideSetupNativeLibrariesiOS"
           AfterTargets="ResolveAssemblyReferences"
+          DependsOnTargets="$(_StrideSetupNativeLibrariesiOSDependsOn)"
           Condition=" '$(TargetPlatformIdentifier)' == 'ios' ">
     <ItemGroup>
       <_StrideIOSNativeRef Include="@(NativeCopyLocalItems)"
           Condition="'%(Extension)' == '.a' And ('$(RuntimeIdentifier)' == '' Or $([System.String]::Copy('%(Identity)').Contains('/runtimes/$(RuntimeIdentifier)/native/')))" />
+      <_StrideIOSNativeRef Include="@(_StridePulledNativeLibrary)" Condition="'%(Extension)' == '.a'" />
     </ItemGroup>
-    <_StrideDistinctByFilename Items="@(_StrideIOSNativeRef)" Condition="'@(_StrideIOSNativeRef)' != ''">
+    <_StrideDistinct Items="@(_StrideIOSNativeRef)" Condition="'@(_StrideIOSNativeRef)' != ''">
       <Output TaskParameter="Distinct" ItemName="_StrideIOSNativeRefUnique" />
-    </_StrideDistinctByFilename>
+    </_StrideDistinct>
     <ItemGroup>
       <NativeReference Include="@(_StrideIOSNativeRefUnique)">
         <Kind>Static</Kind>

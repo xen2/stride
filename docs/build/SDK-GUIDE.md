@@ -422,13 +422,14 @@ Practical effect:
 
 ## Native Libraries
 
-A project lists the native libraries it ships as `StrideNativeLib` items, with `Link` set to their path in the output: `runtimes/<rid>/native/<file>`, or another path for a file loaded next to the assembly (`D3D12/D3D12Core.dll`). `Stride.Dependencies.targets` turns them into the items each platform already moves to the referencing projects, pointing at the declared file (in `deps/`, a package, or the output of `Stride.Native.targets`):
+A project lists the native libraries it ships as `StrideNativeLib` items, with `Link` set to their path in the output: `runtimes/<rid>/native/<file>`, or another path for a file loaded next to the assembly (`D3D12/D3D12Core.dll`). `Stride.Dependencies.targets` gives them to the builds that need them, pointing at the declared file (in `deps/`, a package, or the output of `Stride.Native.targets`):
 
-- Desktop and iOS: `None` items with `CopyToOutputDirectory`. MSBuild copies them to the output of every project that references this one, directly or not.
+- The project copies them to its own output, for the OSes of its target framework (a `net10.0` library: the desktop OSes in `StridePlatforms`). A dev-redirect package serves them from there.
+- Nothing reaches the referencing projects through the build. The public target `StrideGetNativeLibraries` returns the natives of a project and of its references, with their runtime identifier (`StrideNativeRuntime`) and, for a library built per graphics API, the API (`StrideGraphicsApi`).
+- An executable calls it and copies the natives as `None` items of its own, so the up-to-date check of Visual Studio sees them as its own copies. The layout is that of the .NET SDK for NuGet natives: with a `RuntimeIdentifier`, the natives of that RID (else of the RID it falls back to) flat in the output; without one, those of the OSes it runs on under `runtimes/<rid>/native/`. Of a library built per graphics API, it takes the variant of its own API. An iOS app links the `.a` files as `NativeReference` items instead.
 - Android: `AndroidNativeLibrary` items with their `Abi`. The Android SDK packs them in the library's `.aar`, and the app puts them in its APK.
-- Each target framework keeps the `runtimes/<rid>/` natives of the OSes it runs on: a `net10.0` library those of the desktop OSes in `StridePlatforms`.
 - The package gets every native under `runtimes/<rid>/native/`. Natives with `Pack="false"` stay out.
-- The multi-API host (`Stride.MultiGraphicsApiHost.targets`) asks each API variant for its natives outside `runtimes/` with the `StrideGetApiNativeLibraries` target, and puts them next to that variant's assembly.
+- The multi-API host (`Stride.MultiGraphicsApiHost.targets`) asks each API variant for its natives outside `runtimes/` with `StrideGetNativeLibraries`, and puts them next to that variant's assembly.
 
 ---
 

@@ -30,7 +30,7 @@
       <KnownApis ParameterType="System.String" Required="true" />
       <!-- API-exclusive interop packages, as "PackageId=Api;PackageId=Api" (single API each). -->
       <ExclusiveApiPackages ParameterType="System.String" Required="false" />
-      <!-- Natives of the API variants outside runtimes/ (StrideGetApiNativeLibraries): metadata StrideGraphicsApi, TargetPath. -->
+      <!-- Natives of the API variants outside runtimes/ (StrideGetNativeLibraries): metadata StrideGraphicsApi, TargetPath. -->
       <ApiNatives ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="false" />
       <!-- Graphics-API-dependent copy-local items to strip from the flat output. -->
       <FlatToRemove ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
@@ -150,7 +150,7 @@
     </ItemGroup>
   </Target>
 
-  <!-- The natives that the API-dependent references declare outside runtimes/, for each laid out API: StrideGetApiNativeLibraries
+  <!-- The natives that the API-dependent references declare outside runtimes/, for each laid out API: StrideGetNativeLibraries
        in Stride.Dependencies.targets. The references come with their transitive ones. -->
   <Target Name="_StrideMultiApiCollectNatives" Condition="'$(DesignTimeBuild)' != 'true' And '$(StrideMultiGraphicsApiHostApis)' != ''">
     <ItemGroup>
@@ -167,13 +167,17 @@
     </ItemGroup>
     <MSBuild Projects="@(_StrideMultiApiNativeQuery)"
              Condition="'@(_StrideMultiApiNativeQuery)' != ''"
-             Targets="StrideGetApiNativeLibraries"
+             Targets="StrideGetNativeLibraries"
              BuildInParallel="$(BuildInParallel)"
              SkipNonexistentTargets="true"
              Properties="%(_StrideMultiApiNativeQuery.SetConfiguration); %(_StrideMultiApiNativeQuery.SetPlatform); %(_StrideMultiApiNativeQuery.SetTargetFramework)"
              RemoveProperties="%(_StrideMultiApiNativeQuery.GlobalPropertiesToRemove)$(_GlobalPropertiesToRemoveFromProjectReferences)">
-      <Output TaskParameter="TargetOutputs" ItemName="_StrideMultiApiNative" />
+      <Output TaskParameter="TargetOutputs" ItemName="_StrideMultiApiNativeAll" />
     </MSBuild>
+    <ItemGroup>
+      <_StrideMultiApiNative Include="@(_StrideMultiApiNativeAll)" Condition="'%(_StrideMultiApiNativeAll.StrideNativeRuntime)' == '' And '%(_StrideMultiApiNativeAll.StrideGraphicsApi)' != ''" />
+      <_StrideMultiApiNativeAll Remove="@(_StrideMultiApiNativeAll)" />
+    </ItemGroup>
   </Target>
 
   <!-- The project references build the API-dependent libraries for the current API only: build them for the other
