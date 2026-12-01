@@ -12,7 +12,8 @@
     - Nothing reaches the referencing projects through the build: an executable asks its references for their natives
       with the StrideGetNativeLibraries target, and copies them to its output, laid out like the NuGet natives of the
       .NET SDK: flat for its runtime identifier, under runtimes/<rid>/native/ without one (_StridePullNativeLibraries).
-      An iOS app links them as NativeReference items.
+      An iOS app links them as NativeReference items. The host build of a library the asset compiler loads copies them
+      too, as the asset compiler runs it from its output folder.
     - Visual Studio's fast up-to-date check compares each copy with its source (_StrideCollectNativeUpToDateCheckBuilt).
     - Android: AndroidNativeLibrary items, which the Android SDK packs in this library's .aar and the app puts in its APK.
     The items point at the file the project declares (in deps/, in a package, or built by Stride.Native.targets).
@@ -97,13 +98,23 @@
   <!-- The natives a build copies to its output (_StrideOutputNativeLibrary, with TargetPath):
        - a library, its own, for the OSes of its target framework. A dev-redirect package serves them from there
          (build/redirect-packages.cs);
-       - an executable (Android apps excepted), its own and those of its references (_StridePullNativeLibraries).
+       - an executable (Android apps excepted), its own and those of its references (_StridePullNativeLibraries);
+       - the host build of a library the asset compiler loads (StrideContainsAssetTypes), also those of its references:
+         the asset compiler loads the assemblies it references from its output folder, and their natives from there.
        Copied by a target, not as None items: those would also reach every project that references this one, an
        executable that references another one included. -->
-  <PropertyGroup>
-    <_StridePullsNativeLibraries Condition="('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe') And '$(TargetPlatformIdentifier)' != 'android' And '$(TargetFramework)' != ''">true</_StridePullsNativeLibraries>
-  </PropertyGroup>
-  <Target Name="_StrideComputeOutputNativeLibraries" DependsOnTargets="_StrideComputeOwnNativeLibraries;_StridePullNativeLibraries" />
+  <Target Name="_StrideComputeOutputNativeLibraries" DependsOnTargets="_StrideComputePullsNativeLibraries;_StrideComputeOwnNativeLibraries;_StridePullNativeLibraries" />
+  <!-- A target: Stride.AssetBuildManifest.targets sets StrideContainsAssetTypes after this file -->
+  <Target Name="_StrideComputePullsNativeLibraries" DependsOnTargets="_StrideComputeNativeRuntimes">
+    <PropertyGroup>
+      <_StrideIsNativeExecutable Condition="('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe') And '$(TargetPlatformIdentifier)' != 'android' And '$(TargetFramework)' != ''">true</_StrideIsNativeExecutable>
+      <_StridePullsNativeLibraries>$(_StrideIsNativeExecutable)</_StridePullsNativeLibraries>
+      <_StridePullsNativeLibraries Condition="'$(StrideContainsAssetTypes)' == 'true' And ('$(TargetPlatformIdentifier)' == '' Or '$(TargetPlatformIdentifier)' == 'Windows') And '$(TargetFramework)' != ''">true</_StridePullsNativeLibraries>
+      <!-- A net10.0 executable runs on every desktop OS; a library, where the asset compiler of this build runs -->
+      <_StridePulledNativeRuntimes>$(_StrideNativeRuntimes)</_StridePulledNativeRuntimes>
+      <_StridePulledNativeRuntimes Condition="'$(_StrideIsNativeExecutable)' == 'true' And '$(TargetPlatformIdentifier)' == ''">win|linux|osx|unix</_StridePulledNativeRuntimes>
+    </PropertyGroup>
+  </Target>
   <Target Name="_StrideComputeOwnNativeLibraries" DependsOnTargets="_StrideComputeNativeLibraries;_StrideComputeNativeRuntimes"
           Condition="'$(_StridePullsNativeLibraries)' != 'true'">
     <ItemGroup>
@@ -148,17 +159,13 @@
     </ItemGroup>
   </Target>
 
-  <!-- Executables: with a runtime identifier, the natives of that RID, else of the next RID it falls back to (win-x64,
-       win, any), flat in the output, as the .NET SDK copies the NuGet natives of a RID-specific app; without one, under
-       runtimes/<rid>/native/, those of the OSes this target framework runs on (all desktop OSes for net10.0). Natives
+  <!-- Executables and host libraries: with a runtime identifier, the natives of that RID, else of the next RID it falls
+       back to (win-x64, win, any), flat in the output, as the .NET SDK copies the NuGet natives of a RID-specific app;
+       without one, under runtimes/<rid>/native/, those of _StridePulledNativeRuntimes. Natives
        outside runtimes/ keep their path. Of the variants of a library built for several graphics APIs, only that of the
        API of this build. An iOS app links them instead: _StrideSetupNativeLibrariesiOS in Stride.Core.NativeLibraries.targets. -->
   <Target Name="_StridePullNativeLibraries" DependsOnTargets="StrideGetNativeLibraries;_StrideComputeNativeRuntimes"
           Condition="'$(_StridePullsNativeLibraries)' == 'true'">
-    <PropertyGroup>
-      <_StridePulledNativeRuntimes>$(_StrideNativeRuntimes)</_StridePulledNativeRuntimes>
-      <_StridePulledNativeRuntimes Condition="'$(TargetPlatformIdentifier)' == ''">win|linux|osx|unix</_StridePulledNativeRuntimes>
-    </PropertyGroup>
     <!-- win-x64, win; linux-musl-x64, linux-musl, linux, unix; iossimulator-arm64, iossimulator, unix -->
     <PropertyGroup Condition="$(RuntimeIdentifier.Contains('-'))">
       <_StrideRidFallback1>$(RuntimeIdentifier.Substring(0, $(RuntimeIdentifier.LastIndexOf('-'))))</_StrideRidFallback1>
@@ -206,7 +213,7 @@
     </ItemGroup>
   </Target>
   <PropertyGroup>
-    <_StrideSetupNativeLibrariesiOSDependsOn>$(_StrideSetupNativeLibrariesiOSDependsOn);_StridePullNativeLibraries</_StrideSetupNativeLibrariesiOSDependsOn>
+    <_StrideSetupNativeLibrariesiOSDependsOn>$(_StrideSetupNativeLibrariesiOSDependsOn);_StrideComputePullsNativeLibraries;_StridePullNativeLibraries</_StrideSetupNativeLibrariesiOSDependsOn>
   </PropertyGroup>
 
   <!-- Packaging: every native under runtimes/<rid>/native/, whatever this target framework runs on. PackagePath is the
