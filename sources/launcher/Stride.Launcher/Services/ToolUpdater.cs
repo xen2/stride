@@ -30,11 +30,20 @@ internal static class ToolUpdater
     /// </summary>
     public static bool Test { get; set; }
 
-    public static async Task RunAsync(IViewModelServiceProvider services, NugetStore store, ToolMode tool, bool includePrerelease)
+    /// <param name="showDownload">Shows how far the download of an update is: its text and percentage (-1 while unknown), or null once it ended.</param>
+    public static async Task RunAsync(IViewModelServiceProvider services, NugetStore store, ToolMode tool, bool includePrerelease, Action<string?, int> showDownload)
     {
         var dialogs = services.Get<IDialogService>();
         Log.Write($"Stride Launcher {SelfUpdater.Version} runs as a .NET tool from {Environment.ProcessPath}.");
         var previous = ToolUpdateScript.ConsumeResult();
+        try
+        {
+            ToolUpdateDownload.Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Could not delete {ToolUpdateDownload.Folder}: {e.Message}");
+        }
         if (previous != null)
         {
             Log.Write($"The update of the previous run to {previous.Version} ended with {previous.Code}.");
@@ -66,10 +75,10 @@ internal static class ToolUpdater
             switch (FailedUpdate.Offer(failed, package.Version.ToString(), DateTime.UtcNow))
             {
                 case UpdateOffer.Mandatory:
-                    await UpdateAsync(dialogs, tool, dotnet, package, rules[index].RequiredSdkMajor, askedAfterFailure: false);
+                    await UpdateAsync(dialogs, store, tool, dotnet, package, rules[index].RequiredSdkMajor, askedAfterFailure: false, showDownload);
                     return;
                 case UpdateOffer.Ask when await AskRetryAsync(dialogs, package.Version):
-                    await UpdateAsync(dialogs, tool, dotnet, package, rules[index].RequiredSdkMajor, askedAfterFailure: true);
+                    await UpdateAsync(dialogs, store, tool, dotnet, package, rules[index].RequiredSdkMajor, askedAfterFailure: true, showDownload);
                     return;
                 case UpdateOffer.Ask:
                     SaveFailure(failed! with { PutOffUntil = DateTime.UtcNow + FailedUpdate.PutOffTime });
@@ -99,10 +108,10 @@ internal static class ToolUpdater
     }
 
     /// <summary>
-    /// Starts the update script and exits, once the .NET SDK that <paramref name="package"/> needs is there.
+    /// Downloads <paramref name="package"/>, then starts the update script and exits, once the .NET SDK that it needs is there.
     /// <paramref name="askedAfterFailure"/>: the user already chose to try again, in a box that says the launcher closes.
     /// </summary>
-    static async Task UpdateAsync(IDialogService dialogs, ToolMode tool, DotNetInstall dotnet, NugetPackage package, int requiredSdkMajor, bool askedAfterFailure)
+    static async Task UpdateAsync(IDialogService dialogs, NugetStore store, ToolMode tool, DotNetInstall dotnet, NugetPackage package, int requiredSdkMajor, bool askedAfterFailure, Action<string?, int> showDownload)
     {
         if (!dotnet.HasUsableSdk(requiredSdkMajor))
         {
@@ -112,13 +121,15 @@ internal static class ToolUpdater
             dotnet = withSdk;
         }
 
+        var downloaded = await DownloadAsync(store, package, showDownload);
+
         // The update runs after the launcher has exited, without a window: without a word, it would look like a crash.
         if (!askedAfterFailure && !Test)
             await dialogs.MessageBoxAsync(string.Format(Strings.ToolUpdateRestart, package.Version), MessageBoxButton.OK, MessageBoxImage.Information);
 
         // A quote can't go through the Windows script.
         var relaunch = Environment.GetCommandLineArgs().Skip(1).Where(x => !x.Contains('"')).ToList();
-        if (!await ToolUpdateScript.StartAsync(tool, dotnet, package.Id, package.Version.ToString(), relaunch, OperatingSystem.IsMacOS() ? LauncherBundle.Bundle.BundlePath : null))
+        if (!await ToolUpdateScript.StartAsync(tool, dotnet, package.Id, package.Version.ToString(), downloaded, relaunch, OperatingSystem.IsMacOS() ? LauncherBundle.Bundle.BundlePath : null))
         {
             SaveFailure(new FailedUpdate(package.Version.ToString()));
             if (Test)
@@ -130,6 +141,33 @@ internal static class ToolUpdater
         Log.Write($"Exiting for the update to {package.Version}.");
         Launcher.Mutex?.Dispose();
         Environment.Exit(0);
+    }
+
+    /// <summary>
+    /// Downloads <paramref name="package"/> while the main window shows how far it is, and takes no input: the launcher closes
+    /// right after. Returns the folder of the packages, or null when the script must download them.
+    /// </summary>
+    static async Task<string?> DownloadAsync(NugetStore store, NugetPackage package, Action<string?, int> showDownload)
+    {
+        string? shown = null;
+        void Show(long downloaded, long total)
+        {
+            var text = string.Format(Strings.ToolUpdateDownloading, package.Version, DownloadSize.Format(downloaded, total));
+            if (text == shown)
+                return;
+            shown = text;
+            showDownload(text, total > 0 ? (int)(100 * downloaded / total) : -1);
+        }
+
+        Show(0, 0);
+        try
+        {
+            return await ToolUpdateDownload.DownloadAsync(store, package, Show, Log);
+        }
+        finally
+        {
+            showDownload(null, 0);
+        }
     }
 
     /// <summary>Ends the update test (<see cref="Test"/>) with <paramref name="code"/>, which the log says.</summary>
