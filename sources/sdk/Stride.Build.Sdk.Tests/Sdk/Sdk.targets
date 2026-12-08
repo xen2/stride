@@ -144,6 +144,11 @@
          workloads and is fast enough for what we use it for. Device Release builds can
          opt back into AOT by setting UseInterpreter=false explicitly. -->
     <UseInterpreter Condition="'$(UseInterpreter)' == ''">true</UseInterpreter>
+    <!-- CoreCLR on iOS has no JIT: what ReadyToRun leaves out runs in the interpreter, and Debug builds leave out the
+         test assemblies and leave most of the rest unrooted, so game tests run 40 times slower. Compile everything,
+         tests included: the .NET 11.0.0 interpreter passes int32 arguments to compiled code without clearing the
+         upper 32 bits of their register, which crashes TestImageEffect. Rooting all but the tests costs about the same. -->
+    <FilterReadyToRunAssemblies Condition="'$(FilterReadyToRunAssemblies)' == ''">false</FilterReadyToRunAssemblies>
     <!-- Workaround for https://github.com/dotnet/runtime/issues/138446: the .NET 11.0.0 arm64 JIT drops code after a loop
          in composite ReadyToRun of Debug IL (TestDynamicSpriteFontVarious). Remove once a .NET 11 servicing release fixes it. -->
     <PublishReadyToRunCrossgen2ExtraArgs>$(PublishReadyToRunCrossgen2ExtraArgs);--codegenopt:JitEnableCrossBlockLocalAssertionProp=0</PublishReadyToRunCrossgen2ExtraArgs>
@@ -163,19 +168,6 @@
       <Link>Info.plist</Link>
     </None>
   </ItemGroup>
-  <!-- CoreCLR on iOS has no JIT: what ReadyToRun leaves out runs in the interpreter. Debug builds keep the test
-       assemblies out of ReadyToRun and root the composite at CoreLib alone, so the engine, the framework and the
-       third-party libraries compile only where CoreLib reaches them and run interpreted otherwise: game tests run
-       40 times slower. Rooting every NuGet and framework assembly compiles all of them; the test assemblies stay
-       interpreted. No BeforeTargets: Stride's targets are imported first, so it would run before _SelectR2RAssemblies
-       fills _NonUserAssemblies. -->
-  <Target Name="_StrideRootNuGetAssembliesInReadyToRunComposite"
-          AfterTargets="_SelectR2RAssemblies"
-          Condition=" '$(StridePlatform)' == 'iOS' And '$(FilterReadyToRunAssemblies)' == 'true' ">
-    <ItemGroup>
-      <PublishReadyToRunCompositeRoots Include="@(_NonUserAssemblies->'%(Filename)%(Extension)')" KeepDuplicates="false" />
-    </ItemGroup>
-  </Target>
   <PropertyGroup Condition=" '$(StridePlatform)' == 'macOS' And '$(StrideTargetFramework)' == '$(StrideFrameworkmacOS)' ">
     <OutputType>Exe</OutputType>
     <!-- Pin RID so the macOS SDK's install_name_tool / dylib processing only walks osx-* native libs.
