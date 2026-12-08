@@ -144,10 +144,11 @@
          workloads and is fast enough for what we use it for. Device Release builds can
          opt back into AOT by setting UseInterpreter=false explicitly. -->
     <UseInterpreter Condition="'$(UseInterpreter)' == ''">true</UseInterpreter>
-    <!-- CoreCLR on iOS has no JIT: what ReadyToRun leaves out runs in the interpreter, and Debug builds leave out the
-         test assemblies and leave most of the rest unrooted, so game tests run 40 times slower. Compile everything,
-         tests included: the .NET 11.0.0 interpreter passes int32 arguments to compiled code without clearing the
-         upper 32 bits of their register, which crashes TestImageEffect. Rooting all but the tests costs about the same. -->
+    <!-- CoreCLR on iOS has no JIT: Debug builds leave the test assemblies and most of the rest to the interpreter, so
+         game tests run 40 times slower. Compile everything ahead of time, tests included.
+         Workaround for https://github.com/dotnet/runtime/issues/138870: the .NET 11.0.0 interpreter passes int32 arguments
+         to compiled code with garbage in the upper 32 bits (TestImageEffect crashes), so the tests can't stay interpreted.
+         Once a .NET 11 servicing release fixes it, rooting all but the tests is an option, at about the same build cost. -->
     <FilterReadyToRunAssemblies Condition="'$(FilterReadyToRunAssemblies)' == ''">false</FilterReadyToRunAssemblies>
     <!-- Workaround for https://github.com/dotnet/runtime/issues/138446: the .NET 11.0.0 arm64 JIT drops code after a loop
          in composite ReadyToRun of Debug IL (TestDynamicSpriteFontVarious). Remove once a .NET 11 servicing release fixes it. -->
