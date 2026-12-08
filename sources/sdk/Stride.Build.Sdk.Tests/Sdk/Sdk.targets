@@ -164,17 +164,16 @@
     </None>
   </ItemGroup>
   <!-- CoreCLR on iOS has no JIT: what ReadyToRun leaves out runs in the interpreter. Debug builds keep the test
-       assemblies out of ReadyToRun and root the composite at CoreLib alone, so the engine compiles only where
-       CoreLib reaches it and runs interpreted otherwise, 10 to 30 times slower than on Mono. Rooting the Stride
-       packages compiles all of the engine, as a game's own Debug build would need too. -->
-  <Target Name="_StrideRootEngineInReadyToRunComposite"
+       assemblies out of ReadyToRun and root the composite at CoreLib alone, so the engine, the framework and the
+       third-party libraries compile only where CoreLib reaches them and run interpreted otherwise: game tests run
+       40 times slower. Rooting every NuGet and framework assembly compiles all of them; the test assemblies stay
+       interpreted. No BeforeTargets: Stride's targets are imported first, so it would run before _SelectR2RAssemblies
+       fills _NonUserAssemblies. -->
+  <Target Name="_StrideRootNuGetAssembliesInReadyToRunComposite"
           AfterTargets="_SelectR2RAssemblies"
-          BeforeTargets="ResolveReadyToRunCompilers"
           Condition=" '$(StridePlatform)' == 'iOS' And '$(FilterReadyToRunAssemblies)' == 'true' ">
     <ItemGroup>
-      <PublishReadyToRunCompositeRoots Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')"
-          Condition="'%(ResolvedFileToPublish.Extension)' == '.dll' And '%(ResolvedFileToPublish.Culture)' == '' And $([System.String]::Copy('%(ResolvedFileToPublish.NuGetPackageId)').StartsWith('Stride.'))"
-          KeepDuplicates="false" />
+      <PublishReadyToRunCompositeRoots Include="@(_NonUserAssemblies->'%(Filename)%(Extension)')" KeepDuplicates="false" />
     </ItemGroup>
   </Target>
   <PropertyGroup Condition=" '$(StridePlatform)' == 'macOS' And '$(StrideTargetFramework)' == '$(StrideFrameworkmacOS)' ">
