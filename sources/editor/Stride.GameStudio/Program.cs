@@ -47,6 +47,7 @@ using Stride.GameStudio.Services;
 using Stride.GameStudio.View;
 using Stride.GameStudio.ViewModels;
 using Stride.Graphics;
+using Stride.Shaders.Compiler;
 using EditorSettings = Stride.Core.Assets.Editor.Settings.EditorSettings;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxButton = System.Windows.MessageBoxButton;
@@ -134,6 +135,7 @@ public static partial class Program
     /// </summary>
     public static void Run(IList<string> args, Action<Application, Dispatcher>? appHosted = null, string? diagLogPath = null)
     {
+        ShaderCorpusCapture.Enable();
         Program.diagLogPath = diagLogPath;
         offerSafeMode = appHosted == null;
         DiagLog($"Run entered. args=[{string.Join(", ", args)}]");
