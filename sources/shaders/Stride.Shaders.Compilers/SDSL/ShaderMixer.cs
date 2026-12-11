@@ -900,7 +900,9 @@ public partial class ShaderMixer(IExternalShaderLoader shaderLoader)
                     }
 
                     // Check if it has a parent (and if yes, share the MethodGroup)
-                    if (!methodMixinGroup.MethodGroups.TryGetValue(functionInfo.Parent, out var methodGroup))
+                    if (methodMixinGroup.MethodGroups.TryGetValue(functionInfo.Parent, out var methodGroup))
+                        MergeMethodGroupsWithSameSignature(methodMixinGroup, methodGroup);
+                    else
                         methodGroup = new MethodGroup(functionName, functionType, currentShader);
 
                     methodGroup.Methods.Add((Shader: currentShader, MethodId: function.ResultId, Flags: functionInfo.Flags));
@@ -932,6 +934,33 @@ public partial class ShaderMixer(IExternalShaderLoader shaderLoader)
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Moves into <paramref name="methodGroup"/> the methods of every other group of <paramref name="node"/> with the same name and signature.
+    /// </summary>
+    /// <remarks>
+    /// An override names one parent, but a shader can inherit the method from several bases (<c>shader S : A, B</c>, both
+    /// declaring it): the override replaces the method of each, so a call through any of them runs it.
+    /// </remarks>
+    private static void MergeMethodGroupsWithSameSignature(MixinNode node, MethodGroup methodGroup)
+    {
+        var others = node.MethodGroups.Values
+            .Where(group => group != methodGroup && group.Name == methodGroup.Name && group.FunctionType == methodGroup.FunctionType)
+            .ToHashSet();
+        if (others.Count == 0)
+            return;
+
+        // Base calls take the method just before theirs in shader order
+        var methods = methodGroup.Methods.Concat(others.SelectMany(group => group.Methods)).OrderBy(method => method.Shader.ShaderIndex).ToList();
+        methodGroup.Methods.Clear();
+        methodGroup.Methods.AddRange(methods);
+
+        foreach (var (methodId, group) in node.MethodGroups.ToList())
+        {
+            if (others.Contains(group))
+                node.MethodGroups[methodId] = methodGroup;
         }
     }
 
