@@ -21,5 +21,6 @@
 
   <ItemGroup>
     <Compile Include="..\..\shared\GameStudioSession.cs" Link="Shared\GameStudioSession.cs" />
+    <Compile Include="..\..\shared\Stride.NuGetResolver\PortableRuntimeIdentifier.cs" Link="Shared\PortableRuntimeIdentifier.cs" />
   </ItemGroup>
 </Project>
