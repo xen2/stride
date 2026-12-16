@@ -811,7 +811,7 @@ float4 main(vs_out input) : SV_TARGET {
         // UAVs share the render targets' slots in a pixel shader, and the output merger's UAVs are set together:
         // a second OMSetRenderTargetsAndUnorderedAccessViews call unbinds the UAV of the first, so they are bound after the loop.
         var outputMergerUavs = new List<(int Slot, ComPtr<ID3D11UnorderedAccessView> View)>();
-        foreach (var (resourceReflection, resourceType, value) in MatchResourceParameters())
+        foreach (var (resourceReflection, slot, resourceType, value) in MatchResourceParameters())
         {
             if (resourceType == "cbuffer")
             {
@@ -834,12 +834,12 @@ float4 main(vs_out input) : SV_TARGET {
 
                     SilkMarshal.ThrowHResult(device.CreateBuffer(in bufferDesc, in subresourceData, ref cbuffer));
                 }
-                deviceContext.CSSetConstantBuffers((uint)resourceReflection.SlotStart, 1U, &cbuffer.Handle);
-                deviceContext.VSSetConstantBuffers((uint)resourceReflection.SlotStart, 1U, &cbuffer.Handle);
-                deviceContext.HSSetConstantBuffers((uint)resourceReflection.SlotStart, 1U, &cbuffer.Handle);
-                deviceContext.DSSetConstantBuffers((uint)resourceReflection.SlotStart, 1U, &cbuffer.Handle);
-                deviceContext.GSSetConstantBuffers((uint)resourceReflection.SlotStart, 1U, &cbuffer.Handle);
-                deviceContext.PSSetConstantBuffers((uint)resourceReflection.SlotStart, 1U, &cbuffer.Handle);
+                deviceContext.CSSetConstantBuffers((uint)slot, 1U, &cbuffer.Handle);
+                deviceContext.VSSetConstantBuffers((uint)slot, 1U, &cbuffer.Handle);
+                deviceContext.HSSetConstantBuffers((uint)slot, 1U, &cbuffer.Handle);
+                deviceContext.DSSetConstantBuffers((uint)slot, 1U, &cbuffer.Handle);
+                deviceContext.GSSetConstantBuffers((uint)slot, 1U, &cbuffer.Handle);
+                deviceContext.PSSetConstantBuffers((uint)slot, 1U, &cbuffer.Handle);
             }
             else if (resourceType == "buffer")
             {
@@ -889,12 +889,12 @@ float4 main(vs_out input) : SV_TARGET {
                     )
                 );
 
-                deviceContext.CSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                deviceContext.VSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                deviceContext.HSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                deviceContext.DSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                deviceContext.GSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                deviceContext.PSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
+                deviceContext.CSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                deviceContext.VSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                deviceContext.HSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                deviceContext.DSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                deviceContext.GSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                deviceContext.PSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
             }
             else if (resourceType == "structuredbuffer")
             {
@@ -933,9 +933,9 @@ float4 main(vs_out input) : SV_TARGET {
 
                     // A UAV bound to the output merger is unbound from the compute stage, so only one of them.
                     if (compute)
-                        deviceContext.CSSetUnorderedAccessViews((uint)resourceReflection.SlotStart, 1U, &bufferUAV.Handle, (uint*)null);
+                        deviceContext.CSSetUnorderedAccessViews((uint)slot, 1U, &bufferUAV.Handle, (uint*)null);
                     else
-                        outputMergerUavs.Add((resourceReflection.SlotStart, bufferUAV));
+                        outputMergerUavs.Add((slot, bufferUAV));
                 }
                 else
                 {
@@ -948,9 +948,9 @@ float4 main(vs_out input) : SV_TARGET {
                     };
                     SilkMarshal.ThrowHResult(device.CreateShaderResourceView(buffer, in srvDesc, ref bufferSRV));
 
-                    deviceContext.CSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                    deviceContext.VSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
-                    deviceContext.PSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &bufferSRV.Handle);
+                    deviceContext.CSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                    deviceContext.VSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
+                    deviceContext.PSSetShaderResources((uint)slot, 1U, &bufferSRV.Handle);
                 }
             }
             else if (resourceType == "texture")
@@ -1015,12 +1015,12 @@ float4 main(vs_out input) : SV_TARGET {
                     )
                 );
 
-                deviceContext.CSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &textureSRV.Handle);
-                deviceContext.VSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &textureSRV.Handle);
-                deviceContext.HSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &textureSRV.Handle);
-                deviceContext.DSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &textureSRV.Handle);
-                deviceContext.GSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &textureSRV.Handle);
-                deviceContext.PSSetShaderResources((uint)resourceReflection.SlotStart, 1U, &textureSRV.Handle);
+                deviceContext.CSSetShaderResources((uint)slot, 1U, &textureSRV.Handle);
+                deviceContext.VSSetShaderResources((uint)slot, 1U, &textureSRV.Handle);
+                deviceContext.HSSetShaderResources((uint)slot, 1U, &textureSRV.Handle);
+                deviceContext.DSSetShaderResources((uint)slot, 1U, &textureSRV.Handle);
+                deviceContext.GSSetShaderResources((uint)slot, 1U, &textureSRV.Handle);
+                deviceContext.PSSetShaderResources((uint)slot, 1U, &textureSRV.Handle);
             }
         }
 

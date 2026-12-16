@@ -467,16 +467,22 @@ public sealed partial class RGroup(string name, TextLocation info) : ShaderBuffe
         for (var index = 0; index < Members.Count; index++)
         {
             var member = Members[index];
-            (var storageClass, var kind) = member.Type switch
+            if (ShaderMember.ResourceStorageClass(member.Type!) is not { } storageClass)
             {
-                TextureType => (Specification.StorageClass.UniformConstant, SymbolKind.Variable),
-                SamplerType => (Specification.StorageClass.UniformConstant, SymbolKind.SamplerState),
-                BufferType => (Specification.StorageClass.UniformConstant, SymbolKind.TBuffer),
-                StructuredBufferType or ByteAddressBufferType or AppendStructuredBufferType or ConsumeStructuredBufferType => (Specification.StorageClass.StorageBuffer, SymbolKind.Variable),
-                _ => throw new NotImplementedException(),
+                table.AddError(new(member.TypeName.Info, string.Format(SDSLErrorMessages.SDSL0330, member.Name, member.TypeName.Info.Text, LogicalGroup != null ? $"{Name}.{LogicalGroup}" : Name)));
+                continue;
+            }
+            if (!ShaderMember.CheckResourceArray(table, member.TypeName, member.Name, member.Type!))
+                continue;
+
+            var kind = member.Type switch
+            {
+                SamplerType => SymbolKind.SamplerState,
+                BufferType => SymbolKind.TBuffer,
+                _ => SymbolKind.Variable,
             };
 
-            var type = new PointerType(member.Type, storageClass);
+            var type = new PointerType(member.Type!, storageClass);
             var sid = new SymbolID(member.Name, kind, Storage.Uniform);
             var symbol = new Symbol(sid, type, 0, OwnerType: table.CurrentShader);
             table.CurrentShader!.Variables.Add((symbol, member.IsStaged ? Specification.VariableFlagsMask.Stage : Specification.VariableFlagsMask.None));
@@ -503,16 +509,7 @@ public sealed partial class RGroup(string name, TextLocation info) : ShaderBuffe
 
             DecorateVariableLinkInfo(table, shaderClass, context, Info, member.Name, member.Attributes, variable.ResultId);
 
-            // Match the stage-variable path in ShaderMember.Compile: emit UserTypeGOOGLE /
-            // NonWritable so SPIRV-Cross emits StructuredBuffer<T> / ByteAddressBuffer on SRV
-            // registers instead of defaulting to RWByteAddressBuffer on UAV registers.
-            if (type.BaseType is StructuredBufferType sb)
-                context.Add(new OpDecorateString(variable.ResultId, Specification.Decoration.UserTypeGOOGLE, $"{(sb.WriteAllowed ? "rw" : "")}structuredbuffer:<{sb.BaseType.ToId().ToLowerInvariant()}>"));
-            else if (type.BaseType is ByteAddressBufferType bab)
-                context.Add(new OpDecorateString(variable.ResultId, Specification.Decoration.UserTypeGOOGLE, bab.WriteAllowed ? "rwbyteaddressbuffer" : "byteaddressbuffer"));
-
-            if (type.BaseType is ByteAddressBufferType { WriteAllowed: false } or StructuredBufferType { WriteAllowed: false })
-                context.Add(new OpDecorate(variable.ResultId, Specification.Decoration.NonWritable, []));
+            ShaderMember.DecorateBufferUserType(context, variable.ResultId, type.BaseType);
 
             context.Add(new OpDecorateString(variable.ResultId, Specification.Decoration.ResourceGroupSDSL, Name));
             // We also store an ID because multiple rgroup might have the same name,

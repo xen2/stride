@@ -195,4 +195,41 @@ public class Direct3D11ReflectionTests : IDisposable
         Assert.Contains($"{shaderName}._Keys", keyNames);
         Assert.Contains($"{shaderName}.My__Values", keyNames);
     }
+
+    // FXC reports the elements of an array read with constant indices as Layers[0] and Layers[1]: the stage gets one binding of the
+    // array, with its key and all its slots
+    [Fact]
+    public void ArrayOfResourcesIsOneBindingOfTheStage()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Skip("FXC is only on Windows");
+
+        var shaderPath = Path.Combine(sourceDir.FullName, $"{shaderName}.sdsl");
+        File.WriteAllText(shaderPath, $$"""
+            shader {{shaderName}} : ComputeShaderBase
+            {
+                rgroup PerDispatch
+                {
+                    Texture2D<float4> Layers[2];
+                    RWBuffer<float4> Output;
+                }
+
+                override void Compute()
+                {
+                    Output[streams.DispatchThreadId.x] = Layers[0].Load(int3(0, 0, 0)) + Layers[1].Load(int3(0, 0, 0));
+                }
+            };
+            """);
+        compiler.UrlToFilePath[$"{sourceDir.Name}/{shaderName}.sdsl"] = shaderPath;
+
+        var parameters = new CompilerParameters
+        {
+            EffectParameters = EffectCompilerParameters.Default with { Platform = GraphicsPlatform.Direct3D11 },
+        };
+        var result = compiler.Compile(new ShaderClassSource(shaderName), parameters).Bytecode.WaitForResult();
+        Assert.False(result.CompilationLog.HasErrors, string.Join(Environment.NewLine, result.CompilationLog.Messages.Select(m => m.Text)));
+
+        var layers = result.Bytecode!.Reflection.ResourceBindings.Single(b => b.Stage == ShaderStage.Compute && b.KeyInfo.KeyName == $"{shaderName}.Layers");
+        Assert.Equal((EffectParameterType.Texture2D, 0, 2), (layers.Type, layers.SlotStart, layers.SlotCount));
+    }
 }

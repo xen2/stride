@@ -228,10 +228,12 @@ public sealed partial class ShaderMember(
             memberType = TypeName.Type!;
         }
 
-        var storageClass = (memberType, StorageClass, StreamKind) switch
+        if (!CheckResourceArray(table, TypeName, Name, memberType))
+            return;
+
+        var storageClass = (ResourceStorageClass(memberType), StorageClass, StreamKind) switch
         {
-            (TextureType or BufferType, _, _) => Specification.StorageClass.UniformConstant,
-            (StructuredBufferType or ByteAddressBufferType or AppendStructuredBufferType or ConsumeStructuredBufferType, _, _) => Specification.StorageClass.StorageBuffer,
+            ({ } resourceStorageClass, _, _) => resourceStorageClass,
             (_, StorageClass.GroupShared, _) => Specification.StorageClass.Workgroup,
             (_, StorageClass.Static, _) => Specification.StorageClass.Private,
             (_, _, StreamKind.Stream or StreamKind.PatchStream) => Specification.StorageClass.Private,
@@ -298,6 +300,53 @@ public sealed partial class ShaderMember(
             initializer = SpirvBuilder.DeclareFunction(context, $"{Name}_Initializer", new FunctionType(memberType, []), IsStaged);
         else
             CompiledValue?.ProcessSymbol(table, memberType);
+    }
+
+    /// <summary>
+    /// The storage class of a resource variable, or of an array of resources (that of its element); null for any other type.
+    /// </summary>
+    internal static Specification.StorageClass? ResourceStorageClass(SymbolType type) => type switch
+    {
+        ArrayType array => ResourceStorageClass(array.BaseType),
+        TextureType or SamplerType or BufferType => Specification.StorageClass.UniformConstant,
+        StructuredBufferType or ByteAddressBufferType or AppendStructuredBufferType or ConsumeStructuredBufferType => Specification.StorageClass.StorageBuffer,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Reports an array of resources that is not one array of a constant size (SDSL0329). Returns false when it reports one.
+    /// </summary>
+    internal static bool CheckResourceArray(SymbolTable table, TypeName typeName, Identifier name, SymbolType type)
+    {
+        // Unbounded arrays (bindless) and arrays of arrays: not supported yet
+        if (type is ArrayType array && ResourceStorageClass(array) != null
+            && (array is { Size: -1, SizeExpression: null } || array.BaseType is ArrayType))
+        {
+            var element = array.BaseType;
+            while (element is ArrayType inner)
+                element = inner.BaseType;
+            table.AddError(new(typeName.Info, string.Format(SDSLErrorMessages.SDSL0329, name, type, element)));
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Decorates a variable that holds a structured or byte address buffer, or an array of them, so that SPIRV-Cross writes
+    /// its HLSL type, on a read-only register when it can't be written.
+    /// </summary>
+    internal static void DecorateBufferUserType(SpirvContext context, int variable, SymbolType type)
+    {
+        while (type is ArrayType array)
+            type = array.BaseType;
+
+        if (type is StructuredBufferType sb)
+            context.Add(new OpDecorateString(variable, Specification.Decoration.UserTypeGOOGLE, $"{(sb.WriteAllowed ? "rw" : "")}structuredbuffer:<{sb.BaseType.ToId().ToLowerInvariant()}>"));
+        else if (type is ByteAddressBufferType bab)
+            context.Add(new OpDecorateString(variable, Specification.Decoration.UserTypeGOOGLE, bab.WriteAllowed ? "rwbyteaddressbuffer" : "byteaddressbuffer"));
+
+        if (type is ByteAddressBufferType { WriteAllowed: false } or StructuredBufferType { WriteAllowed: false })
+            context.Add(new OpDecorate(variable, Specification.Decoration.NonWritable, []));
     }
 
     /// <summary>
@@ -431,13 +480,7 @@ public sealed partial class ShaderMember(
         if (StreamKind == StreamKind.PatchStream)
             context.Add(new OpDecorate(variable, Specification.Decoration.Patch, []));
 
-        if (pointerType.BaseType is StructuredBufferType sb)
-            context.Add(new OpDecorateString(variable, Specification.Decoration.UserTypeGOOGLE, $"{(sb.WriteAllowed ? "rw" : "")}structuredbuffer:<{sb.BaseType.ToId().ToLowerInvariant()}>"));
-        else if (pointerType.BaseType is ByteAddressBufferType bab)
-            context.Add(new OpDecorateString(variable, Specification.Decoration.UserTypeGOOGLE, bab.WriteAllowed ? "rwbyteaddressbuffer" : "byteaddressbuffer"));
-
-        if (pointerType.BaseType is ByteAddressBufferType { WriteAllowed: false } or StructuredBufferType { WriteAllowed: false })
-            context.Add(new OpDecorate(variable, Specification.Decoration.NonWritable, []));
+        DecorateBufferUserType(context, variable, pointerType.BaseType);
 
         // An explicit matrix layout, for the member the mixer makes of this variable in the Globals cbuffer (SPIR-V and HLSL have
         // opposite meanings: HLSL row_major = SPIR-V ColMajor); removed from the variable before the output

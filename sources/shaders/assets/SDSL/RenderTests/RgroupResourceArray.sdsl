@@ -1,0 +1,19 @@
+// PSMain(ExpectedResult=#12345600, texture.Positions[0]=#12000000, texture.Positions[1]=#00340000, texture.After=#00005600)
+
+namespace Stride.Shaders.Tests;
+
+shader RgroupResourceArray
+{
+    stream float4 ColorTarget : SV_Target0;
+
+    rgroup PerDraw
+    {
+        stage Texture2D<float4> Positions[2];
+        stage Texture2D<float4> After;
+    }
+
+    void PSMain()
+    {
+        streams.ColorTarget = Positions[0].Load(int3(0, 0, 0)) + Positions[1].Load(int3(0, 0, 0)) + After.Load(int3(0, 0, 0));
+    }
+}

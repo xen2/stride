@@ -9,7 +9,8 @@ namespace Stride.Shaders.Parsers.Tests;
 /// <summary>
 /// Errors that give a code and the file, line and column: an unknown type (SDSL0190), sampler or Sampler as a type (SDSL0319), a
 /// missing parent shader (SDSL0191), an assignment to a value (SDSL0103), a call that matches no method or intrinsic (SDSL0110,
-/// SDSL0109, SDSL0162), a resource in a cbuffer (SDSL0316), a texture index of another size (SDSL0151), a method used as a value
+/// SDSL0109, SDSL0162), a resource in a cbuffer (SDSL0316), a value (SDSL0330) or an array of resources without a size (SDSL0329)
+/// in an rgroup, a texture index of another size (SDSL0151), a method used as a value
 /// (SDSL0167), a local declared twice (SDSL0101), an append or consume buffer or a buffer counter (SDSL0180), and, found when the
 /// effect is mixed, a stream read before any stage writes it (SDSL0194) and a call of the entry point of another stage (SDSL0328).
 /// </summary>
@@ -130,6 +131,23 @@ public class CodedErrorTests : IDisposable
             };
             """);
         Assert.True(message.Contains("ResourceInCBuffer.sdsl(5,") && message.Contains(expected), message);
+    }
+
+    [Theory]
+    [InlineData("Texture2D<float4> Positions[];", "(5,9): SDSL0329: Positions is a Texture2D<float4>[]: an array of resources without a size")]
+    [InlineData("float Scale;", "(5,9): SDSL0330: Scale is a float, which an rgroup can't hold")]
+    public void RGroupMemberErrorHasCodeAndLocation(string member, string expected)
+    {
+        var message = CompileError("RGroupMember", $$"""
+            shader RGroupMember
+            {
+                rgroup PerDispatch
+                {
+                    {{member}}
+                }
+            };
+            """);
+        Assert.True(message.Contains($"RGroupMember.sdsl{expected}"), message);
     }
 
     [Theory]

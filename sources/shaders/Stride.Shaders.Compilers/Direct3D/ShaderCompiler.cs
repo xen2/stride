@@ -367,6 +367,13 @@ namespace Stride.Shaders.Compiler.Direct3D
 
                     string resourceName = GetUtf8Span(boundResourceDesc.Name).GetString()!;
 
+                    // FXC reports each element of an array of resources read with a constant index on its own, as Name[i]:
+                    // the stage binds the whole array
+                    var arrayElement = resourceName.IndexOf('[');
+                    if (arrayElement > 0)
+                        resourceName = resourceName[..arrayElement];
+
+                    int slotStart = 0, slotCount = 0;
                     foreach (var linkResource in effectReflection.ResourceBindings)
                     {
                         if (linkResource.RawName == resourceName && linkResource.Stage == ShaderStage.None)
@@ -375,6 +382,7 @@ namespace Stride.Shaders.Compiler.Direct3D
                             resourceGroup = linkResource.ResourceGroup;
                             logicalGroup = linkResource.LogicalGroup;
                             elementType = linkResource.ElementType;
+                            (slotStart, slotCount) = (linkResource.SlotStart, linkResource.SlotCount);
                             break;
                         }
                     }
@@ -383,9 +391,12 @@ namespace Stride.Shaders.Compiler.Direct3D
                     {
                         log.Error($"Resource [{resourceName}] has no link");
                     }
-                    else
+                    // Once per array, for the first of its elements
+                    else if (arrayElement < 0 || !effectReflection.ResourceBindings.Exists(x => x.Stage == shaderBytecode.Stage && x.KeyInfo.KeyName == linkKeyName))
                     {
                         var binding = GetResourceBinding(in boundResourceDesc, linkKeyName);
+                        if (arrayElement > 0)
+                            (binding.RawName, binding.SlotStart, binding.SlotCount) = (resourceName, slotStart, slotCount);
                         binding.Stage = shaderBytecode.Stage;
                         binding.ResourceGroup = resourceGroup;
                         binding.LogicalGroup = logicalGroup;

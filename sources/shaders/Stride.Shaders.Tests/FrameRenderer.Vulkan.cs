@@ -390,19 +390,19 @@ public unsafe class VulkanFrameRenderer(uint width = 800, uint height = 600, byt
     }
 
     /// <summary>
-    /// Creates one descriptor per reflection resource binding (binding number = SlotStart, set 0),
+    /// Creates one descriptor per reflection resource binding (binding number = SlotStart, set 0), or one per element of an array,
     /// filling contents from the matching test parameter when present, defaults otherwise.
     /// </summary>
     private void SetupDescriptors()
     {
         var parameterValues = new Dictionary<int, string>();
-        foreach (var (parameterBinding, _, value) in MatchResourceParameters())
-            parameterValues[parameterBinding.SlotStart] = value;
+        foreach (var (_, slot, _, value) in MatchResourceParameters())
+            parameterValues[slot] = value;
 
         var bindings = new List<VkDescriptorSetLayoutBinding>();
         var poolSizes = new Dictionary<VkDescriptorType, uint>();
         // Deferred: descriptor writes need stable pointers, applied after the set is allocated
-        var writes = new List<(uint Binding, VkDescriptorType Type, VkDescriptorBufferInfo BufferInfo, VkDescriptorImageInfo ImageInfo, VkBufferView TexelView)>();
+        var writes = new List<(uint Binding, uint Element, VkDescriptorType Type, VkDescriptorBufferInfo BufferInfo, VkDescriptorImageInfo ImageInfo, VkBufferView TexelView)>();
 
         foreach (var binding in EffectReflection.ResourceBindings)
         {
@@ -411,93 +411,96 @@ public unsafe class VulkanFrameRenderer(uint width = 800, uint height = 600, byt
             {
                 binding = (uint)binding.SlotStart,
                 descriptorType = descriptorType,
-                descriptorCount = 1,
+                descriptorCount = (uint)binding.SlotCount,
                 stageFlags = VkShaderStageFlags.All,
             });
-            poolSizes[descriptorType] = poolSizes.GetValueOrDefault(descriptorType) + 1;
+            poolSizes[descriptorType] = poolSizes.GetValueOrDefault(descriptorType) + (uint)binding.SlotCount;
 
-            parameterValues.TryGetValue(binding.SlotStart, out var value);
-            switch (descriptorType)
+            for (var element = 0U; element < binding.SlotCount; element++)
             {
-                case VkDescriptorType.UniformBuffer:
+                parameterValues.TryGetValue(binding.SlotStart + (int)element, out var value);
+                switch (descriptorType)
                 {
-                    var data = value != null
-                        ? BuildCBufferData(binding.RawName, value)
-                        : new byte[FindCBuffer(binding.RawName).Size];
-                    var (buffer, _) = CreateHostBuffer((ulong)data.Length, VkBufferUsageFlags.UniformBuffer, data);
-                    writes.Add(((uint)binding.SlotStart, descriptorType, new VkDescriptorBufferInfo { buffer = buffer, offset = 0, range = ulong.MaxValue }, default, default));
-                    break;
-                }
-                case VkDescriptorType.StorageBuffer:
-                {
-                    var data = value != null ? ParseStructuredBufferData(value).Data : new byte[1024];
-                    var (buffer, memory) = CreateHostBuffer((ulong)data.Length, VkBufferUsageFlags.StorageBuffer, data);
-                    storageBuffers[binding.KeyInfo.KeyName] = (memory, (ulong)data.Length);
-                    writes.Add(((uint)binding.SlotStart, descriptorType, new VkDescriptorBufferInfo { buffer = buffer, offset = 0, range = ulong.MaxValue }, default, default));
-                    break;
-                }
-                case VkDescriptorType.UniformTexelBuffer:
-                case VkDescriptorType.StorageTexelBuffer:
-                {
-                    var color = value != null ? ParseColor(value) : 0;
-                    var (buffer, _) = CreateHostBuffer(sizeof(uint),
-                        descriptorType == VkDescriptorType.UniformTexelBuffer ? VkBufferUsageFlags.UniformTexelBuffer : VkBufferUsageFlags.StorageTexelBuffer,
-                        new ReadOnlySpan<byte>(&color, sizeof(uint)));
-                    var viewCreateInfo = new VkBufferViewCreateInfo
+                    case VkDescriptorType.UniformBuffer:
                     {
-                        sType = VkStructureType.BufferViewCreateInfo,
-                        buffer = buffer,
-                        format = VkFormat.R8G8B8A8Unorm,
-                        offset = 0,
-                        range = ulong.MaxValue,
-                    };
-                    Check(deviceApi.vkCreateBufferView(&viewCreateInfo, null, out var texelView));
-                    bufferViews.Add(texelView);
-                    writes.Add(((uint)binding.SlotStart, descriptorType, default, default, texelView));
-                    break;
-                }
-                case VkDescriptorType.SampledImage:
-                {
-                    var color = value != null ? ParseColor(value) : 0;
-                    var (image, view) = CreateImage2D(1, 1, VkImageUsageFlags.Sampled | VkImageUsageFlags.TransferDst);
-                    OneTimeCommands(commandBuffer =>
+                        var data = value != null
+                            ? BuildCBufferData(binding.RawName, value)
+                            : new byte[FindCBuffer(binding.RawName).Size];
+                        var (buffer, _) = CreateHostBuffer((ulong)data.Length, VkBufferUsageFlags.UniformBuffer, data);
+                        writes.Add(((uint)binding.SlotStart, element, descriptorType, new VkDescriptorBufferInfo { buffer = buffer, offset = 0, range = ulong.MaxValue }, default, default));
+                        break;
+                    }
+                    case VkDescriptorType.StorageBuffer:
                     {
-                        TransitionImage(commandBuffer, image, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal);
-                        var clearColor = new VkClearColorValue(
-                            (color & 0xFF) / 255.0f,
-                            ((color >> 8) & 0xFF) / 255.0f,
-                            ((color >> 16) & 0xFF) / 255.0f,
-                            ((color >> 24) & 0xFF) / 255.0f);
-                        var range = new VkImageSubresourceRange(VkImageAspectFlags.Color, 0, 1, 0, 1);
-                        deviceApi.vkCmdClearColorImage(commandBuffer, image, VkImageLayout.TransferDstOptimal, &clearColor, 1, &range);
-                        TransitionImage(commandBuffer, image, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal);
-                    });
-                    writes.Add(((uint)binding.SlotStart, descriptorType, default, new VkDescriptorImageInfo { imageView = view, imageLayout = VkImageLayout.ShaderReadOnlyOptimal }, default));
-                    break;
-                }
-                case VkDescriptorType.StorageImage:
-                {
-                    var (image, view) = CreateImage2D(1, 1, VkImageUsageFlags.Storage);
-                    OneTimeCommands(commandBuffer => TransitionImage(commandBuffer, image, VkImageLayout.Undefined, VkImageLayout.General));
-                    writes.Add(((uint)binding.SlotStart, descriptorType, default, new VkDescriptorImageInfo { imageView = view, imageLayout = VkImageLayout.General }, default));
-                    break;
-                }
-                case VkDescriptorType.Sampler:
-                {
-                    var samplerCreateInfo = new VkSamplerCreateInfo
+                        var data = value != null ? ParseStructuredBufferData(value).Data : new byte[1024];
+                        var (buffer, memory) = CreateHostBuffer((ulong)data.Length, VkBufferUsageFlags.StorageBuffer, data);
+                        storageBuffers[binding.KeyInfo.KeyName] = (memory, (ulong)data.Length);
+                        writes.Add(((uint)binding.SlotStart, element, descriptorType, new VkDescriptorBufferInfo { buffer = buffer, offset = 0, range = ulong.MaxValue }, default, default));
+                        break;
+                    }
+                    case VkDescriptorType.UniformTexelBuffer:
+                    case VkDescriptorType.StorageTexelBuffer:
                     {
-                        sType = VkStructureType.SamplerCreateInfo,
-                        magFilter = VkFilter.Nearest,
-                        minFilter = VkFilter.Nearest,
-                        mipmapMode = VkSamplerMipmapMode.Nearest,
-                        addressModeU = VkSamplerAddressMode.Repeat,
-                        addressModeV = VkSamplerAddressMode.Repeat,
-                        addressModeW = VkSamplerAddressMode.Repeat,
-                    };
-                    Check(deviceApi.vkCreateSampler(&samplerCreateInfo, null, out var sampler));
-                    samplers.Add(sampler);
-                    writes.Add(((uint)binding.SlotStart, descriptorType, default, new VkDescriptorImageInfo { sampler = sampler }, default));
-                    break;
+                        var color = value != null ? ParseColor(value) : 0;
+                        var (buffer, _) = CreateHostBuffer(sizeof(uint),
+                            descriptorType == VkDescriptorType.UniformTexelBuffer ? VkBufferUsageFlags.UniformTexelBuffer : VkBufferUsageFlags.StorageTexelBuffer,
+                            new ReadOnlySpan<byte>(&color, sizeof(uint)));
+                        var viewCreateInfo = new VkBufferViewCreateInfo
+                        {
+                            sType = VkStructureType.BufferViewCreateInfo,
+                            buffer = buffer,
+                            format = VkFormat.R8G8B8A8Unorm,
+                            offset = 0,
+                            range = ulong.MaxValue,
+                        };
+                        Check(deviceApi.vkCreateBufferView(&viewCreateInfo, null, out var texelView));
+                        bufferViews.Add(texelView);
+                        writes.Add(((uint)binding.SlotStart, element, descriptorType, default, default, texelView));
+                        break;
+                    }
+                    case VkDescriptorType.SampledImage:
+                    {
+                        var color = value != null ? ParseColor(value) : 0;
+                        var (image, view) = CreateImage2D(1, 1, VkImageUsageFlags.Sampled | VkImageUsageFlags.TransferDst);
+                        OneTimeCommands(commandBuffer =>
+                        {
+                            TransitionImage(commandBuffer, image, VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal);
+                            var clearColor = new VkClearColorValue(
+                                (color & 0xFF) / 255.0f,
+                                ((color >> 8) & 0xFF) / 255.0f,
+                                ((color >> 16) & 0xFF) / 255.0f,
+                                ((color >> 24) & 0xFF) / 255.0f);
+                            var range = new VkImageSubresourceRange(VkImageAspectFlags.Color, 0, 1, 0, 1);
+                            deviceApi.vkCmdClearColorImage(commandBuffer, image, VkImageLayout.TransferDstOptimal, &clearColor, 1, &range);
+                            TransitionImage(commandBuffer, image, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal);
+                        });
+                        writes.Add(((uint)binding.SlotStart, element, descriptorType, default, new VkDescriptorImageInfo { imageView = view, imageLayout = VkImageLayout.ShaderReadOnlyOptimal }, default));
+                        break;
+                    }
+                    case VkDescriptorType.StorageImage:
+                    {
+                        var (image, view) = CreateImage2D(1, 1, VkImageUsageFlags.Storage);
+                        OneTimeCommands(commandBuffer => TransitionImage(commandBuffer, image, VkImageLayout.Undefined, VkImageLayout.General));
+                        writes.Add(((uint)binding.SlotStart, element, descriptorType, default, new VkDescriptorImageInfo { imageView = view, imageLayout = VkImageLayout.General }, default));
+                        break;
+                    }
+                    case VkDescriptorType.Sampler:
+                    {
+                        var samplerCreateInfo = new VkSamplerCreateInfo
+                        {
+                            sType = VkStructureType.SamplerCreateInfo,
+                            magFilter = VkFilter.Nearest,
+                            minFilter = VkFilter.Nearest,
+                            mipmapMode = VkSamplerMipmapMode.Nearest,
+                            addressModeU = VkSamplerAddressMode.Repeat,
+                            addressModeV = VkSamplerAddressMode.Repeat,
+                            addressModeW = VkSamplerAddressMode.Repeat,
+                        };
+                        Check(deviceApi.vkCreateSampler(&samplerCreateInfo, null, out var sampler));
+                        samplers.Add(sampler);
+                        writes.Add(((uint)binding.SlotStart, element, descriptorType, default, new VkDescriptorImageInfo { sampler = sampler }, default));
+                        break;
+                    }
                 }
             }
         }
@@ -559,6 +562,7 @@ public unsafe class VulkanFrameRenderer(uint width = 800, uint height = 600, byt
                     sType = VkStructureType.WriteDescriptorSet,
                     dstSet = descriptorSet,
                     dstBinding = write.Binding,
+                    dstArrayElement = write.Element,
                     descriptorCount = 1,
                     descriptorType = write.Type,
                     pBufferInfo = &bufferInfo,

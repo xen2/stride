@@ -322,6 +322,16 @@ public partial class ShaderMixer
                 var variablePointerType = (PointerType)context.ReverseTypes[variable.ResultType];
                 var variableType = variablePointerType.BaseType;
 
+                // An array of resources is one binding of one key, over consecutive slots
+                var slotCount = 1;
+                if (variableType is ArrayType { BaseType: var elementType, Size: var size } && IsResourceType(elementType))
+                {
+                    if (size <= 0)
+                        throw new InvalidOperationException($"Array of resources {context.Names[variable.ResultId]} has no size");
+                    variableType = elementType;
+                    slotCount = size;
+                }
+
                 if (IsResourceType(variableType))
                 {
                     var name = context.Names[variable.ResultId];
@@ -358,12 +368,12 @@ public partial class ShaderMixer
                         ref var slot = ref (isUAV ? ref uavSlot : ref srvSlot);
                         effectResourceBinding.Class = isUAV ? EffectParameterClass.UnorderedAccessView : EffectParameterClass.ShaderResourceView;
                         effectResourceBinding.SlotStart = slot;
-                        effectResourceBinding.SlotCount = 1;
+                        effectResourceBinding.SlotCount = slotCount;
 
                         context.Add(new OpDecorate(variable.ResultId, Specification.Decoration.DescriptorSet, [0]));
                         context.Add(new OpDecorate(variable.ResultId, Specification.Decoration.Binding, [slot]));
 
-                        slot++;
+                        slot += slotCount;
 
                         if (variableType is TextureType t)
                         {
@@ -431,7 +441,7 @@ public partial class ShaderMixer
                             Class = EffectParameterClass.Sampler,
                             Type = EffectParameterType.Sampler,
                             SlotStart = samplerSlot,
-                            SlotCount = 1,
+                            SlotCount = slotCount,
                         };
                         globalContext.Reflection.ResourceBindings.Add(resolved);
 
@@ -448,7 +458,7 @@ public partial class ShaderMixer
                         context.Add(new OpDecorate(variable.ResultId, Specification.Decoration.DescriptorSet, [0]));
                         context.Add(new OpDecorate(variable.ResultId, Specification.Decoration.Binding, [samplerSlot]));
 
-                        samplerSlot++;
+                        samplerSlot += slotCount;
                     }
                     else if (variableType is ConstantBufferSymbol constantBuffer)
                     {

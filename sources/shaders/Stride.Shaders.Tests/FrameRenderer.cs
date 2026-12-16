@@ -79,8 +79,9 @@ public abstract class FrameRenderer(uint width = 800, uint height = 600)
 
     /// <summary>
     /// Matches "cbuffer.X", "texture.X", "buffer.X" and "structuredbuffer.X" test parameters to their reflection resource bindings.
+    /// "texture.X[i]" is element i of an array of resources, in slot <c>SlotStart + i</c>.
     /// </summary>
-    protected IEnumerable<(EffectResourceBindingDescription Binding, string ResourceType, string Value)> MatchResourceParameters()
+    protected IEnumerable<(EffectResourceBindingDescription Binding, int Slot, string ResourceType, string Value)> MatchResourceParameters()
     {
         foreach (var parameter in Parameters)
         {
@@ -91,10 +92,20 @@ public abstract class FrameRenderer(uint width = 800, uint height = 600)
             if (resourceType is not ("cbuffer" or "texture" or "buffer" or "structuredbuffer"))
                 continue;
             var resourceName = parameter.Key.Substring(dotIndex + 1);
-            yield return (FindResourceBinding(resourceName), resourceType, parameter.Value);
+            var element = 0;
+            if (resourceName.EndsWith(']') && resourceName.IndexOf('[') is > 0 and var bracket)
+            {
+                element = int.Parse(resourceName[(bracket + 1)..^1], CultureInfo.InvariantCulture);
+                resourceName = resourceName[..bracket];
+            }
+            var binding = FindResourceBinding(resourceName);
+            yield return (binding, binding.SlotStart + element, resourceType, parameter.Value);
         }
         foreach (var cbufferName in CBufferContents.Keys)
-            yield return (FindResourceBinding(cbufferName), "cbuffer", string.Empty);
+        {
+            var binding = FindResourceBinding(cbufferName);
+            yield return (binding, binding.SlotStart, "cbuffer", string.Empty);
+        }
     }
 
     protected EffectResourceBindingDescription FindResourceBinding(string resourceName)

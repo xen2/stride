@@ -51,6 +51,8 @@ The shader compiler reports `SDSLxxxx` codes when it compiles a shader class (`.
 - [SDSL0326](SDSL0326.md): a member whose type has no C# type, such as a `float3x3`, which gets no parameter key
 - [SDSL0327](SDSL0327.md): a composition or a member whose type is a shader with generic arguments, such as `compose Blur<8> Filter;`
 - [SDSL0328](SDSL0328.md): a call of the entry point of another stage, such as `VSMain()` in `PSMain`
+- [SDSL0329](SDSL0329.md): an array of resources without a size, or an array of arrays of resources
+- [SDSL0330](SDSL0330.md): a value, such as a `float`, in an `rgroup`
 
 ## Assets in Game Studio
 
