@@ -150,7 +150,8 @@
     </sd:EditCommands.Bindings>
     <DockPanel Grid.Column="0">
       <!-- The toolbar of the hierarchy -->
-      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="2">
+      <Border Classes="toolBand" DockPanel.Dock="Top" Padding="2">
+      <StackPanel Orientation="Horizontal" Spacing="4">
         <Button x:Name="CreateButton" Focusable="False" Background="Transparent" Padding="4"
                 ToolTip.Tip="{sd:LocalizeString Create a new entity, Context=ToolTip}">
           <Image Source="{StaticResource ImageNewAsset}" Width="16" Height="16"/>
@@ -177,6 +178,7 @@
           <Image Source="{StaticResource ImageCollapseAllFolders}" Width="16" Height="16"/>
         </Button>
       </StackPanel>
+      </Border>
       <TreeView x:Name="HierarchyTree"
                 Focusable="True"
                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -357,10 +359,11 @@
     <DockPanel Grid.Column="2">
       <!-- The transformation toolbar: the tools, the space of the gizmos, the material selection mode and the selection
            mask. Its items don't take the focus, so that the keys keep going to the view. -->
-      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="2"
-                  x:DataType="vm:EditorViewToolbarViewModel"
-                  DataContext="{Binding $parent[local:EntityHierarchyEditorView].((vm:EntityHierarchyEditorViewModel)DataContext).ViewOptions}"
-                  IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <Border Classes="toolBand" DockPanel.Dock="Top" Padding="2"
+              x:DataType="vm:EditorViewToolbarViewModel"
+              DataContext="{Binding $parent[local:EntityHierarchyEditorView].((vm:EntityHierarchyEditorViewModel)DataContext).ViewOptions}"
+              IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <StackPanel Orientation="Horizontal" Spacing="4">
         <StackPanel.Styles>
           <Style Selector="ListBox.toolbar">
             <Setter Property="Focusable" Value="False" />
@@ -681,6 +684,7 @@
           </Button.Flyout>
         </Button>
       </StackPanel>
+      </Border>
 
       <!-- The game of the editor renders here; the text shows while it has no game (yet) -->
       <Panel>

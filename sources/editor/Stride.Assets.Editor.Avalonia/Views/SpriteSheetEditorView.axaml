@@ -179,7 +179,8 @@
     <!-- Exactly one sprite selected -->
     <DockPanel x:Name="SpritePanel" Grid.Column="2"
                IsVisible="{Binding SelectedSprites.Count, Converter={sd:IsEqualToParam}, ConverterParameter={sd:Int 1}}">
-      <StackPanel x:Name="SpriteToolBar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="2">
+      <Border Classes="toolBand" DockPanel.Dock="Top" Padding="2">
+      <StackPanel x:Name="SpriteToolBar" Orientation="Horizontal">
         <Button Classes="tool" Command="{Binding SelectNextSpriteCommand}" CommandParameter="{sd:Int -1}"
                 ToolTip.Tip="{sd:LocalizeString Select previous sprite (Ctrl+J), Context=ToolTip}">
           <Image Classes="icon" Source="{StaticResource ImagePrevious}"/>
@@ -277,6 +278,7 @@
           </Panel>
         </ToggleButton>
       </StackPanel>
+      </Border>
 
       <ScrollViewer x:Name="ImageScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
         <Interaction.Behaviors>
