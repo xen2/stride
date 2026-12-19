@@ -130,7 +130,7 @@
                     Command="{cmd:Command Stride.Project.OpenInIDE}"
                     IsVisible="{Binding OpenInIDECommand.IsEnabled}">
             <MenuItem.Icon>
-              <Image Source="{StaticResource ImageCodeEditor}"/>
+              <Image Source="{DynamicResource ImageCodeEditor}"/>
             </MenuItem.Icon>
           </MenuItem>
 
