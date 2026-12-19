@@ -28,10 +28,11 @@ internal static class GameStudioEditorSettings
         {
             DisplayName = $"{EditorSettings.Interface}/{Tr._p("Settings", "Theme Accent")}",
         };
-        ThemeVariant = new SettingsKey<string>("Interface/Theme/Variant", EditorSettings.SettingsContainer, "Default")
+        // The settings file only gets a value other than the default, so a later change of the default reaches everyone who
+        // keeps it. A value of older versions that is no variant any more ("Default") reads as the default.
+        ThemeVariant = new SettingsKey<GameStudioThemeVariant>("Interface/Theme/Variant", EditorSettings.SettingsContainer, GameStudioThemeVariant.Dark)
         {
             DisplayName = $"{EditorSettings.Interface}/{Tr._p("Settings", "Theme Variant")}",
-            GetAcceptableValues = () => ["Default", "Dark", "Light"],
         };
         // A way out on a system where the windows of the OS misbehave (the panels cannot leave the main window then)
         FloatingWindowsInsideMainWindow = new SettingsKey<bool>("Interface/FloatingWindowsInsideMainWindow", EditorSettings.SettingsContainer, false)
@@ -64,7 +65,7 @@ internal static class GameStudioEditorSettings
 
     public static SettingsKey<Color> ThemeAccent { get; }
 
-    public static SettingsKey<string> ThemeVariant { get; }
+    public static SettingsKey<GameStudioThemeVariant> ThemeVariant { get; }
 
     /// <summary>
     /// Whether a floating panel or editor is drawn inside the main window rather than in a window of its own.

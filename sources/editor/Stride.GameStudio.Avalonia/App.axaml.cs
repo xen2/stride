@@ -117,26 +117,16 @@ public partial class App : Application
 
         void ThemeVariant_ChangesValidated(object? sender, ChangesValidatedEventArgs _)
         {
-            if (sender is SettingsKey<string> setting)
+            if (sender is SettingsKey<GameStudioThemeVariant> setting)
             {
                 var accent = GetPalette()?.Accent ?? default;
-                switch (setting.GetValue())
-                {
-                    case nameof(ThemeVariant.Dark):
-                        SetAccent(accent, ThemeVariant.Dark);
-                        SetVariant(nameof(ThemeVariant.Dark));
-                        break;
-                    case nameof(ThemeVariant.Light):
-                        SetAccent(accent, ThemeVariant.Light);
-                        SetVariant(nameof(ThemeVariant.Light));
-                        break;
-                    default:
-                        // we don't know which variant is the system one
-                        SetAccent(accent, ThemeVariant.Dark);
-                        SetAccent(accent, ThemeVariant.Light);
-                        SetVariant(nameof(ThemeVariant.Default));
-                        break;
-                }
+                var variant = setting.GetValue();
+                if (variant != GameStudioThemeVariant.Light)
+                    SetAccent(accent, ThemeVariant.Dark);
+                // Following the system, either palette may show
+                if (variant != GameStudioThemeVariant.Dark)
+                    SetAccent(accent, ThemeVariant.Light);
+                SetVariant(variant);
             }
         }
 
@@ -154,13 +144,13 @@ public partial class App : Application
             }
         }
 
-        void SetVariant(string variant)
+        void SetVariant(GameStudioThemeVariant variant)
         {
             RequestedThemeVariant = variant switch
             {
-                nameof(ThemeVariant.Dark) => ThemeVariant.Dark,
-                nameof(ThemeVariant.Light) => ThemeVariant.Light,
-                _ => ThemeVariant.Default
+                GameStudioThemeVariant.Light => ThemeVariant.Light,
+                GameStudioThemeVariant.System => ThemeVariant.Default,
+                _ => ThemeVariant.Dark,
             };
         }
     }
