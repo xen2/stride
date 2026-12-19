@@ -208,6 +208,13 @@ public sealed class SettingsCompatibilityTests : IDisposable
             await window.ClickAsync(reset!);
             Assert.Equal(1, resets);
 
+            // An enum shows the display names of its values
+            ComboBox? variant = null;
+            await WindowTestHelper.WaitUntilAsync(() => (variant = window.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(x => x.SelectedItem is GameStudioThemeVariant)) is not null, "the Theme Variant box");
+            variant!.IsDropDownOpen = true;
+            await WindowTestHelper.WaitUntilAsync(() => variant.GetRealizedContainers().Any(x => x.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Light (preview)")), "the display name of a theme variant");
+            variant.IsDropDownOpen = false;
+
             // A whole number shows its value (the number box clamped it to 0 without the range of its type)
             viewModel.SelectedCategory = viewModel.Categories.Single(x => x.Name == RemoteSettings.Remote);
             NumericTextBox? port = null;
