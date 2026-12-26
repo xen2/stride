@@ -58,14 +58,19 @@ jobs:
   # "deferred" in <fixture>/vision-deferred.json, and pr-screenshot-vision-gate re-judges them with the
   # key on the uploaded artifacts. Hard LPIPS drift (no vision tiebreak) still fails here regardless.
   Run:
-    name: Windows (Editor, ${{ matrix.graphics-api }}, ${{ inputs.build-type || 'Debug' }})
+    name: Windows (Editor, ${{ matrix.graphics-api }}, ${{ inputs.build-type || 'Debug' }}, run ${{ matrix.attempt }})
     runs-on: windows-2025-vs2026
     strategy:
       fail-fast: false
       matrix:
         # Game Studio runs on each API; the games the fixtures build stay on Direct3D11.
-        # A shader corpus capture only needs the Direct3D11 leg
-        graphics-api: ${{ fromJSON(inputs.graphics-api && format('["{0}"]', inputs.graphics-api) || inputs.capture-shader-corpus && '["Direct3D11"]' || '["Direct3D11", "Direct3D12", "Vulkan"]') }}
+        graphics-api: [Direct3D12]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - graphics-api: Direct3D11
+            attempt: 1
+          - graphics-api: Vulkan
+            attempt: 1
     env:
       # Read by GraphicsApiSelector at Game Studio startup.
       STRIDE_GRAPHICS_API: ${{ matrix.graphics-api }}
@@ -206,7 +211,7 @@ jobs:
         if: always()
         uses: phoenix-actions/test-reporting@v16
         with:
-          name: 'Editor screenshot regression (${{ matrix.graphics-api }})'
+          name: 'Editor screenshot regression (${{ matrix.graphics-api }}, run ${{ matrix.attempt }})'
           path: TestResults/*.trx
           reporter: dotnet-trx
           output-to: step-summary
@@ -229,7 +234,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots-editor-${{ matrix.graphics-api }}
+          name: screenshots-editor-${{ matrix.graphics-api }}-${{ matrix.attempt }}
           path: ui-test-out-dpi*/
           if-no-files-found: warn
 
@@ -245,7 +250,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: editor-crash-dumps-${{ matrix.graphics-api }}
+          name: editor-crash-dumps-${{ matrix.graphics-api }}-${{ matrix.attempt }}
           path: crash-dumps/
           if-no-files-found: ignore
 
@@ -256,7 +261,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: editor-sample-obj-${{ matrix.graphics-api }}
+          name: editor-sample-obj-${{ matrix.graphics-api }}-${{ matrix.attempt }}
           path: |
             bin/editor-tests/**/obj/project.assets.json
             bin/editor-tests/**/*.csproj
