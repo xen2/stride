@@ -281,6 +281,10 @@ internal sealed class UITestHost
             return tcs.Task;
         }
 
+        // ApplicationIdle: the pending window messages, layout and render operations run first
+        private Task WaitForWpfPresent() =>
+            host.dispatcher.InvokeAsync(WpfRenderThread.CompleteRender, DispatcherPriority.ApplicationIdle).Task;
+
         public async Task WaitFrames(int n = 1)
         {
             for (var i = 0; i < n; i++)
@@ -531,21 +535,19 @@ internal sealed class UITestHost
                  new WindowInteropHelper(window).Handle)).Task.ConfigureAwait(false);
             host.Log($"Screenshot: capturing {winInfo}");
 
-            // Force a fresh WPF render so DWM has a frame for WGC to capture.
+            // Force a fresh WPF render.
             await host.dispatcher.InvokeAsync(() =>
             {
                 window.Activate();
                 window.InvalidateVisual();
                 window.UpdateLayout();
             }, DispatcherPriority.Normal).Task.ConfigureAwait(false);
-            await host.dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render).Task.ConfigureAwait(false);
-            await Task.Delay(150).ConfigureAwait(false);
 
             try
             {
                 var path = Path.Combine(host.outputDir, ScreenshotsDir, name + ".png");
                 if (hwnd == IntPtr.Zero) throw new InvalidOperationException("Window has no HWND yet.");
-                await GraphicsCaptureClient.CaptureToPngAsync(hwnd, path).ConfigureAwait(false);
+                await GraphicsCaptureClient.CaptureToPngAsync(hwnd, path, WaitForWpfPresent).ConfigureAwait(false);
                 host.capturedNames.Add(name);
             }
             catch (Exception ex)
@@ -708,9 +710,6 @@ internal sealed class UITestHost
                 // An embedded game (scene editor) must also draw at the new size.
                 await WaitForEditorGameResized(idOrTitle);
 
-                await host.dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render).Task.ConfigureAwait(false);
-                await Task.Delay(150).ConfigureAwait(false);
-
                 var (winInfo, hwnd) = await host.dispatcher.InvokeAsync(() =>
                 {
                     var floatWin = FindFloatingWindow(idOrTitle)
@@ -724,7 +723,7 @@ internal sealed class UITestHost
 
                 // WGC captures DWM composition output, including D3DImage interop content like the
                 // embedded scene preview's swap-chain.
-                await GraphicsCaptureClient.CaptureToPngAsync(hwnd, path).ConfigureAwait(false);
+                await GraphicsCaptureClient.CaptureToPngAsync(hwnd, path, WaitForWpfPresent).ConfigureAwait(false);
                 host.Log($"CapturePanel: wrote → {path}");
                 host.capturedNames.Add(name);
             }
