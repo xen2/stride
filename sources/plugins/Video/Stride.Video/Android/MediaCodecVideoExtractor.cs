@@ -60,9 +60,14 @@ namespace Stride.Video.Android
                 waitTime = videoDelay < TimeSpan.Zero ? -videoDelay : TimeSpan.FromMilliseconds(1);
                 return false;
             }
-            else if (videoDelay > TimeSpan.FromSeconds(2)) // the video is far behind we try to seek bit
+            else if (videoDelay > TimeSpan.FromSeconds(2)) // the video is far behind: skip ahead, but keep some frames to show before the end
             {
-                SeekMediaAt(Scheduler.CurrentPresentationTime + TimeSpan.FromMilliseconds(600));
+                var margin = TimeSpan.FromMilliseconds(600);
+                var skipTarget = TimeSpanExtensions.Min(Scheduler.CurrentPresentationTime + margin, MediaDuration - margin);
+                if (skipTarget > MediaCurrentTime)
+                    SeekMediaAt(skipTarget);
+                else
+                    waitTime = TimeSpan.Zero;
                 return true;
             }
             else

@@ -28,6 +28,12 @@ internal sealed class MediaCodecVideoBackend : VideoBackend
     private int rgbaScratchSize;
     private int videoWidth, videoHeight;
 
+    // The decoder can take seconds to deliver its first frame. Until it does, Play is held back,
+    // so that neither the video clock nor the sound runs ahead of the picture.
+    private bool decoderStarted;
+    private bool playWhenDecoderStarts;
+    private bool firstFrameRequested;
+
     private StreamedBufferSound audioSound;
     private SoundInstanceStreamedBuffer audioSoundInstance;
     private readonly List<AudioEmitterSoundController> audioControllers = new();
@@ -149,18 +155,23 @@ internal sealed class MediaCodecVideoBackend : VideoBackend
     {
         if (mediaSynchronizer == null || mediaCodecVideoExtractor == null)
             throw new InvalidOperationException("PlayMedia failed: MediaCodecScheduler is null");
-        mediaSynchronizer.Play();
+        if (decoderStarted)
+            mediaSynchronizer.Play();
+        else
+            playWhenDecoderStarts = true;
     }
 
     public override void Pause()
     {
         if (mediaSynchronizer == null)
             throw new InvalidOperationException("PauseMedia failed: MediaCodecScheduler is null");
+        playWhenDecoderStarts = false;
         mediaSynchronizer.Pause();
     }
 
     public override void Stop()
     {
+        playWhenDecoderStarts = false;
         mediaSynchronizer.Stop();
     }
 
@@ -208,30 +219,52 @@ internal sealed class MediaCodecVideoBackend : VideoBackend
         // new frame is queued (cheap), so this only uploads genuinely new frames — and it works
         // even when not Playing, so a Seek's re-decoded frame still lands. More robust than the
         // OnImageAvailable push callback, which the emulator's gfxstream BufferQueue often drops.
-        UploadLatestFrameToTarget();
+        var frameDelivered = UploadLatestFrameToTarget();
+
+        if (!decoderStarted)
+            UpdateDecoderStart(frameDelivered);
     }
 
-    private unsafe void UploadLatestFrameToTarget()
+    private void UpdateDecoderStart(bool frameDelivered)
+    {
+        // A seek to the end of the media ends it without a frame.
+        if (frameDelivered || mediaCodecVideoExtractor.ReachedEndOfMedia())
+        {
+            decoderStarted = true;
+            if (playWhenDecoderStarts)
+                mediaSynchronizer.Play();
+        }
+        else if (playWhenDecoderStarts && !firstFrameRequested && mediaCodecVideoExtractor.SeekRequestCompleted())
+        {
+            // While the clock stands still, the extractor only decodes for a seek. Not sent through the
+            // synchronizer: it would also wait for the sound, which completes no seek before it plays.
+            mediaCodecVideoExtractor.Seek(mediaSynchronizer.CurrentPresentationTime);
+            firstFrameRequested = true;
+        }
+    }
+
+    // Returns true when the decoder delivered a new frame, also when there is no target to show it.
+    private unsafe bool UploadLatestFrameToTarget()
     {
         AndroidImage image;
         lock (imageReaderLock)
         {
             if (imageReader == null)
-                return;
+                return false;
             image = imageReader.AcquireLatestImage();
         }
         if (image == null)
-            return;
+            return false;
 
         try
         {
             var target = Instance.VideoComponent?.Target;
             if (target == null)
-                return;
+                return true;
 
             var planes = image.GetPlanes();
             if (planes == null || planes.Length < 3)
-                return;
+                return true;
 
             ConvertYuv420ToRgba(planes[0], planes[1], planes[2], image.Width, image.Height, (byte*)rgbaScratch);
 
@@ -241,6 +274,7 @@ internal sealed class MediaCodecVideoBackend : VideoBackend
             Instance.VideoTexture.GenerateMipMaps(graphicsContext);
 
             Instance.NotifyFramePresented();
+            return true;
         }
         finally
         {
